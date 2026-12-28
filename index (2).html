@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Копилка</title>
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="icon" href="apple-touch-icon.png">
+<link rel="manifest" href="manifest.json">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Копилка">
+<meta name="theme-color" content="#f4f4fc">
+<style>
+:root{--bg:#f4f4fc;--card:#fff;--text:#1d1b3a;--muted:#6f6d8f;--line:#e4e3f3;--violet:#7c3aed;--blue:#3b6cf6;--teal:#14c8c0;--bad:#d6336c;--grad:linear-gradient(135deg,var(--violet),var(--blue) 55%,var(--teal))}
+@media(prefers-color-scheme:dark){:root{--bg:#100f22;--card:#1a1933;--text:#eeedff;--muted:#9c9abf;--line:#2d2b50;--bad:#ff7aa8}}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:-apple-system,system-ui,sans-serif;background:var(--bg);color:var(--text);padding:calc(env(safe-area-inset-top) + 16px) 16px calc(env(safe-area-inset-bottom) + 32px)}
+main{max-width:440px;margin:0 auto;display:grid;gap:14px;grid-template-columns:minmax(0,1fr)}
+h1{font-size:28px}h2{font-size:17px;margin-bottom:12px}
+section,details{background:var(--card);border-radius:20px;padding:18px}
+.hero{background:var(--grad);color:#fff}
+.hero b{display:block;font-size:40px;margin:4px 0;font-variant-numeric:tabular-nums}
+.bar{height:10px;border-radius:9px;background:#ffffff45;margin:14px 0 8px;overflow:hidden}
+.bar i{display:block;height:100%;background:#fff;border-radius:9px;transition:width .4s}
+.row{display:flex;justify-content:space-between;gap:10px}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.two b{display:block;font-size:22px;margin-top:4px;color:var(--violet)}
+.two section:last-child b{color:var(--teal)}
+small,.muted{color:var(--muted);font-size:13px}.hero small{color:#ffffffd9}
+#status{font-size:14px;line-height:1.45}
+label{display:block;font-size:13px;color:var(--muted);margin-bottom:10px}
+input{display:block;width:100%;margin-top:5px;padding:12px;font:inherit;font-size:17px;color:var(--text);background:var(--bg);border:1px solid var(--line);border-radius:12px;-webkit-appearance:none;appearance:none;min-height:48px}
+input:focus{outline:2px solid var(--blue);border-color:transparent}
+button{font:inherit;font-weight:600;font-size:16px;border:0;border-radius:12px;padding:13px;cursor:pointer}
+.main-btn{width:100%;background:var(--grad);color:#fff}
+.ghost{background:var(--bg);color:var(--text);width:100%;margin-top:8px}
+summary{font-weight:600;cursor:pointer}details[open] summary{margin-bottom:14px}
+.item{border-top:1px solid var(--line);padding:12px 0}
+.item .row{align-items:center}
+.link{background:none;color:var(--blue);padding:6px 4px;font-size:14px}.link.del{color:var(--bad)}
+.bad{color:var(--bad)}
+</style>
+</head>
+<body>
+<main>
+  <h1>Копилка</h1>
+
+  <section class="hero">
+    <small>Осталось накопить</small>
+    <b id="left"></b>
+    <div class="bar"><i id="fill"></i></div>
+    <div class="row"><small id="saved"></small><small id="percent"></small></div>
+  </section>
+
+  <div class="two">
+    <section><small>Откладывать в месяц</small><b id="perMonth"></b></section>
+    <section><small>Месяцев осталось</small><b id="months"></b></section>
+  </div>
+
+  <section id="status"></section>
+
+  <section>
+    <h2>Мой месяц</h2>
+    <form id="monthForm">
+      <label>Месяц<input type="month" id="month" required></label>
+      <label>Все доходы за месяц, Br<input id="income" inputmode="decimal" placeholder="0"></label>
+      <label>Все расходы за месяц, Br<input id="expense" inputmode="decimal" placeholder="0"></label>
+      <label>Отложил в копилку, Br<input id="put" inputmode="decimal" placeholder="0"></label>
+      <button class="main-btn">Сохранить месяц</button>
+    </form>
+  </section>
+
+  <section>
+    <h2>История</h2>
+    <div id="history"></div>
+  </section>
+
+  <details>
+    <summary>Настройки цели</summary>
+    <form id="goalForm">
+      <label>Сумма цели, Br<input id="goal" inputmode="decimal" required></label>
+      <label>Срок, месяцев<input id="term" inputmode="numeric" required></label>
+      <label>Начало накопления<input type="month" id="start" required></label>
+      <button class="main-btn">Сохранить цель</button>
+    </form>
+  </details>
+
+  <details>
+    <summary>Резервная копия</summary>
+    <p class="muted">Данные хранятся только на этом телефоне. Время от времени сохраняйте копию.</p>
+    <button class="ghost" id="export">Скачать копию</button>
+    <button class="ghost" id="importBtn">Восстановить из файла</button>
+    <input type="file" id="file" accept=".json,application/json" hidden>
+  </details>
+</main>
+<script>
+const KEY='kopilka-v1', $=id=>document.getElementById(id);
+const now=new Date(), thisMonth=now.getFullYear()+'-'+String(now.getMonth()+1).padStart(2,'0');
+const idx=m=>{const [y,n]=m.split('-').map(Number);return y*12+n-1};
+const fmt=v=>(v/100).toLocaleString('ru-RU',{maximumFractionDigits:2})+' Br';
+// суммы хранятся в копейках
+const parse=s=>{s=String(s).replace(/\s/g,'').replace(',','.');if(s==='')return 0;const n=Number(s);return Number.isFinite(n)&&n>=0?Math.round(n*100):null};
+const toInput=v=>v?String(v/100).replace('.',','):'';
+
+let data={goal:200000,term:10,start:thisMonth,months:{}};
+try{const s=JSON.parse(localStorage.getItem(KEY));if(s&&s.months)data=s}catch(e){}
+function save(){try{localStorage.setItem(KEY,JSON.stringify(data))}catch(e){alert('Не удалось сохранить данные. Выключите частный доступ в Safari.')}}
+
+function render(){
+  const entries=Object.entries(data.months).sort((a,b)=>b[0].localeCompare(a[0]));
+  const total=entries.reduce((s,[,m])=>s+m.put,0);
+  const left=Math.max(0,data.goal-total);
+  const pct=Math.min(100,Math.floor(total/data.goal*100));
+  $('left').textContent=fmt(left);
+  $('saved').textContent='Отложено '+fmt(total)+' из '+fmt(data.goal);
+  $('percent').textContent=pct+'%';
+  $('fill').style.width=pct+'%';
+
+  const end=idx(data.start)+data.term-1;
+  const cur=Math.max(idx(thisMonth),idx(data.start));
+  let count=Math.max(0,end-cur+1);
+  const putNow=data.months[thisMonth]&&idx(thisMonth)===cur?data.months[thisMonth].put:0;
+  let per=count?Math.ceil((left+putNow)/count):left;
+  let text;
+  if(!left){per=0;count=0;text='🎉 Цель достигнута! Отличная работа.'}
+  else if(!count){text='Срок закончился, а накопить осталось '+fmt(left)+'. Увеличьте срок в настройках цели.'}
+  else if(putNow&&putNow>=per){
+    count--;
+    if(count){per=Math.ceil(left/count);text='✅ План на этот месяц выполнен. Дальше по '+fmt(per)+' в месяц.'}
+    else{per=left;text='Это был последний месяц, не хватает '+fmt(left)+'. Доложите или увеличьте срок.'}
+  }
+  else if(idx(data.start)>idx(thisMonth)){text='Накопление ещё не началось. План: '+fmt(per)+' в месяц.'}
+  else{text='В этом месяце осталось отложить '+fmt(per-putNow)+'.'}
+  const m=data.months[thisMonth];
+  if(m&&(m.income||m.expense)){
+    const free=m.income-m.expense;
+    text+=' Доходы минус расходы за этот месяц: '+fmt(free)+'.';
+    if(left&&count&&free<per)text+=' Это меньше нужной суммы в месяц.';
+  }
+  $('perMonth').textContent=fmt(per);
+  $('months').textContent=count;
+  $('status').textContent=text;
+
+  const box=$('history');box.textContent='';
+  if(!entries.length){box.innerHTML='<p class="muted">Пока пусто. Заполните первый месяц.</p>'}
+  for(const [key,m] of entries){
+    const [y,n]=key.split('-').map(Number);
+    const el=document.createElement('div');el.className='item';
+    el.innerHTML='<div class="row"><strong></strong><strong></strong></div><small></small><div class="row"><button class="link">Изменить</button><button class="link del">Удалить</button></div>';
+    const [a,b]=el.querySelectorAll('strong');
+    const name=new Date(y,n-1).toLocaleDateString('ru-RU',{month:'long',year:'numeric'});
+    a.textContent=name[0].toUpperCase()+name.slice(1);
+    b.textContent='+'+fmt(m.put);
+    el.querySelector('small').textContent='Доходы '+fmt(m.income)+' · расходы '+fmt(m.expense)+' · остаток '+fmt(m.income-m.expense);
+    const [edit,del]=el.querySelectorAll('button');
+    edit.onclick=()=>{$('month').value=key;fillMonth();$('monthForm').scrollIntoView({behavior:'smooth'})};
+    del.onclick=()=>{if(confirm('Удалить этот месяц?')){delete data.months[key];save();fillMonth();render()}};
+    box.append(el);
+  }
+}
+function fillMonth(){
+  const m=data.months[$('month').value]||{};
+  $('income').value=toInput(m.income);$('expense').value=toInput(m.expense);$('put').value=toInput(m.put);
+}
+function fillGoal(){$('goal').value=toInput(data.goal);$('term').value=data.term;$('start').value=data.start}
+
+$('month').onchange=fillMonth;
+$('monthForm').onsubmit=e=>{
+  e.preventDefault();
+  const key=$('month').value, income=parse($('income').value), expense=parse($('expense').value), put=parse($('put').value);
+  if(!/^\d{4}-\d{2}$/.test(key)||[income,expense,put].includes(null))return alert('Проверьте месяц и суммы: только положительные числа.');
+  data.months[key]={income,expense,put};save();render();document.activeElement.blur();
+  scrollTo({top:0,behavior:'smooth'});
+};
+$('goalForm').onsubmit=e=>{
+  e.preventDefault();
+  const goal=parse($('goal').value), term=Number($('term').value), start=$('start').value;
+  if(!goal||!Number.isInteger(term)||term<1||term>600||!/^\d{4}-\d{2}$/.test(start))return alert('Введите сумму больше нуля и срок от 1 до 600 месяцев.');
+  Object.assign(data,{goal,term,start});save();render();document.activeElement.blur();
+  e.target.closest('details').open=false;scrollTo({top:0,behavior:'smooth'});
+};
+$('export').onclick=()=>{
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(new Blob([JSON.stringify(data)],{type:'application/json'}));
+  a.download='kopilka-backup.json';a.click();
+};
+$('importBtn').onclick=()=>$('file').click();
+$('file').onchange=async e=>{
+  try{
+    const d=JSON.parse(await e.target.files[0].text());
+    const num=v=>Number.isFinite(v)&&v>=0;
+    if(!(d.goal>0&&d.term>=1&&/^\d{4}-\d{2}$/.test(d.start)&&Object.entries(d.months).every(([k,m])=>/^\d{4}-\d{2}$/.test(k)&&num(m.income)&&num(m.expense)&&num(m.put))))throw 0;
+    if(!confirm('Заменить текущие данные копией?'))return;
+    data=d;save();fillGoal();fillMonth();render();
+  }catch(err){alert('Это не похоже на файл копии.')}
+  e.target.value='';
+};
+
+$('month').value=thisMonth;fillGoal();fillMonth();render();
+</script>
+</body>
+</html>
