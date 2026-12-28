@@ -40,6 +40,9 @@ summary{font-weight:600;cursor:pointer}details[open] summary{margin-bottom:14px}
 .item .row{align-items:center}
 .link{background:none;color:var(--blue);padding:6px 4px;font-size:14px}.link.del{color:var(--bad)}
 .bad{color:var(--bad)}
+.sum{display:block;margin-top:5px;font-weight:600;color:var(--blue)}.sum.bad{color:var(--bad)}
+.hint{margin-bottom:10px}
+.calc{background:var(--bg);border-radius:12px;padding:12px;margin-bottom:12px;font-size:14px;line-height:1.7}.calc .row b{white-space:nowrap}
 </style>
 </head>
 <body>
@@ -64,8 +67,10 @@ summary{font-weight:600;cursor:pointer}details[open] summary{margin-bottom:14px}
     <h2>Мой месяц</h2>
     <form id="monthForm">
       <label>Месяц<input type="month" id="month" required></label>
-      <label>Все доходы за месяц, Br<input id="income" inputmode="decimal" placeholder="0"></label>
-      <label>Все расходы за месяц, Br<input id="expense" inputmode="decimal" placeholder="0"></label>
+      <label>Доходы через запятую, Br<input id="income" placeholder="1500, 200, 50.5" autocomplete="off"><span class="sum" id="incomeSum"></span></label>
+      <label>Расходы через запятую, Br<input id="expense" placeholder="300, 45.9, 120" autocomplete="off"><span class="sum" id="expenseSum"></span></label>
+      <p class="muted hint">Копейки пишите через точку: 45.90</p>
+      <div class="calc" id="calc"></div>
       <label>Отложил в копилку, Br<input id="put" inputmode="decimal" placeholder="0"></label>
       <button class="main-btn">Сохранить месяц</button>
     </form>
@@ -101,7 +106,9 @@ const idx=m=>{const [y,n]=m.split('-').map(Number);return y*12+n-1};
 const fmt=v=>(v/100).toLocaleString('ru-RU',{maximumFractionDigits:2})+' Br';
 // суммы хранятся в копейках
 const parse=s=>{s=String(s).replace(/\s/g,'').replace(',','.');if(s==='')return 0;const n=Number(s);return Number.isFinite(n)&&n>=0?Math.round(n*100):null};
-const toInput=v=>v?String(v/100).replace('.',','):'';
+const toInput=v=>v?String(v/100):'';
+// список чисел через запятую -> сумма в копейках, null при ошибке
+const sumList=s=>{let t=0;for(const x of String(s).split(/[,;+\n]/)){const v=x.trim();if(!v)continue;if(!/^\d+(\.\d{1,2})?$/.test(v))return null;t+=Math.round(Number(v)*100)}return t};
 
 let data={goal:200000,term:10,start:thisMonth,months:{}};
 try{const s=JSON.parse(localStorage.getItem(KEY));if(s&&s.months)data=s}catch(e){}
@@ -155,29 +162,55 @@ function render(){
     el.querySelector('small').textContent='Доходы '+fmt(m.income)+' · расходы '+fmt(m.expense)+' · остаток '+fmt(m.income-m.expense);
     const [edit,del]=el.querySelectorAll('button');
     edit.onclick=()=>{$('month').value=key;fillMonth();$('monthForm').scrollIntoView({behavior:'smooth'})};
-    del.onclick=()=>{if(confirm('Удалить этот месяц?')){delete data.months[key];save();fillMonth();render()}};
+    del.onclick=()=>{if(confirm('Удалить этот месяц?')){delete data.months[key];save();render();fillMonth()}};
     box.append(el);
   }
 }
 function fillMonth(){
   const m=data.months[$('month').value]||{};
-  $('income').value=toInput(m.income);$('expense').value=toInput(m.expense);$('put').value=toInput(m.put);
+  $('income').value=m.incomeList||toInput(m.income);$('expense').value=m.expenseList||toInput(m.expense);$('put').value=toInput(m.put);
+  calc();
 }
+function calc(){
+  const income=sumList($('income').value), expense=sumList($('expense').value);
+  for(const [id,v] of [['incomeSum',income],['expenseSum',expense]]){
+    $(id).textContent=v===null?'Проверьте числа: разделяйте запятой':'Итого: '+fmt(v);
+    $(id).classList.toggle('bad',v===null);
+  }
+  const box=$('calc');box.hidden=income===null||expense===null||!(income||expense);
+  if(box.hidden)return;
+  const free=income-expense;
+  const others=Object.entries(data.months).reduce((t,[k,m])=>k===$('month').value?t:t+m.put,0);
+  const left=Math.max(0,data.goal-others);
+  const count=data.term+idx(data.start)-Math.max(idx(thisMonth),idx(data.start));
+  const need=count>0?Math.ceil(left/count):left;
+  const rec=Math.max(0,Math.min(need,free));
+  let note='';
+  if(!left)note='Цель уже набрана.';
+  else if(free<=0)note='Свободных денег нет, в этом месяце откладывать не из чего.';
+  else if(free<need)note='До плана не хватает '+fmt(need-free)+'.';
+  box.innerHTML='<div class="row"><span>Остаётся после расходов</span><b></b></div><div class="row"><span>Рекомендуется отложить</span><b></b></div><div class="row"><span>Останется на жизнь после этого</span><b></b></div><small></small>';
+  const b=box.querySelectorAll('b');
+  b[0].textContent=fmt(free);b[1].textContent=fmt(rec);b[2].textContent=fmt(free-rec);
+  b[0].className=free<0?'bad':'';
+  box.querySelector('small').textContent=note;
+}
+$('income').oninput=$('expense').oninput=calc;
 function fillGoal(){$('goal').value=toInput(data.goal);$('term').value=data.term;$('start').value=data.start}
 
 $('month').onchange=fillMonth;
 $('monthForm').onsubmit=e=>{
   e.preventDefault();
-  const key=$('month').value, income=parse($('income').value), expense=parse($('expense').value), put=parse($('put').value);
-  if(!/^\d{4}-\d{2}$/.test(key)||[income,expense,put].includes(null))return alert('Проверьте месяц и суммы: только положительные числа.');
-  data.months[key]={income,expense,put};save();render();document.activeElement.blur();
+  const key=$('month').value, income=sumList($('income').value), expense=sumList($('expense').value), put=parse($('put').value);
+  if(!/^\d{4}-\d{2}$/.test(key)||[income,expense,put].includes(null))return alert('Проверьте суммы: числа через запятую, копейки через точку.');
+  data.months[key]={income,expense,put,incomeList:$('income').value,expenseList:$('expense').value};save();render();calc();document.activeElement.blur();
   scrollTo({top:0,behavior:'smooth'});
 };
 $('goalForm').onsubmit=e=>{
   e.preventDefault();
   const goal=parse($('goal').value), term=Number($('term').value), start=$('start').value;
   if(!goal||!Number.isInteger(term)||term<1||term>600||!/^\d{4}-\d{2}$/.test(start))return alert('Введите сумму больше нуля и срок от 1 до 600 месяцев.');
-  Object.assign(data,{goal,term,start});save();render();document.activeElement.blur();
+  Object.assign(data,{goal,term,start});save();render();calc();document.activeElement.blur();
   e.target.closest('details').open=false;scrollTo({top:0,behavior:'smooth'});
 };
 $('export').onclick=()=>{
